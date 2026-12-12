@@ -1,0 +1,6 @@
+{
+  "name": "BloxCraft 3D",
+  "description": "Juego 3D estilo Roblox con editor de mundos interactivo, recorridos obby y estudio de avatares personalizados.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
