@@ -1,11 +1,14 @@
 import React from 'react';
-import { Play, RotateCcw, Hammer, User, Home, Trophy } from 'lucide-react';
+import { Play, RotateCcw, Hammer, User, Home, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { PlayOverlayState } from '../game/types';
+import { PWAInstallButton } from './PWAControls';
 
 interface GameModalsProps {
   overlay: PlayOverlayState;
   worldName: string;
+  muted: boolean;
   victoryStats: { time: number; coins: number; totalCoins: number; deaths: number } | null;
+  onToggleMute: () => void;
   onResume: () => void;
   onRestart: () => void;
   onOpenEditor: () => void;
@@ -23,7 +26,9 @@ function formatTime(seconds: number): string {
 export const GameModals: React.FC<GameModalsProps> = ({
   overlay,
   worldName,
+  muted,
   victoryStats,
+  onToggleMute,
   onResume,
   onRestart,
   onOpenEditor,
@@ -69,7 +74,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
                 </button>
                 <button
                   onClick={onOpenAvatar}
-                  className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/15 text-white text-xs font-semibold cursor-pointer transition-colors"
+                  className="flex items-center justify-center gap-2 py-2.5 min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/15 text-white text-xs font-semibold cursor-pointer transition-colors"
                 >
                   <User className="w-3.5 h-3.5 text-amber-400" />
                   Avatar
@@ -77,8 +82,18 @@ export const GameModals: React.FC<GameModalsProps> = ({
               </div>
 
               <button
+                onClick={onToggleMute}
+                className="flex items-center justify-center gap-2 w-full py-2.5 min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/15 text-slate-200 text-xs font-semibold cursor-pointer transition-colors"
+              >
+                {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-sky-400" />}
+                {muted ? 'Sonido silenciado (Activar)' : 'Sonido activado (Silenciar)'}
+              </button>
+
+              <PWAInstallButton compact />
+
+              <button
                 onClick={onGoTitle}
-                className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-slate-300 hover:text-white hover:bg-white/5 text-xs font-semibold cursor-pointer transition-colors"
+                className="flex items-center justify-center gap-2 w-full py-2.5 min-h-[44px] rounded-xl text-slate-300 hover:text-white hover:bg-white/5 text-xs font-semibold cursor-pointer transition-colors"
               >
                 <Home className="w-3.5 h-3.5" />
                 Volver al Menú Principal

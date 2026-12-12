@@ -19,21 +19,25 @@ Everything—from PBR stud/wood/brick/metal/lava/ice textures and avatar face de
 - **Procedural Visuals & Audio**
   - PBR materials with `RoomEnvironment` IBL reflections, bump-mapped studs, dynamic contact shadows, pooled `InstancedMesh` particle bursts, and Web Audio API synthesized sound effects with a mute toggle.
 
+- **PWA & Mobile / Tablet Ready**
+  - Installable Progressive Web App with offline service worker caching, maskable Android icons, iOS Safari home-screen support, and an in-app **Instalar App** prompt.
+  - Multi-touch mobile & tablet controls: analog virtual joystick, jump/double-jump button, sprint toggle, pinch-to-zoom, touch camera orbit, and editor vertical elevation buttons (auto-enabled on touchscreens and toggleable anytime from the HUD).
+
 ## Controls
 
-| Mode | Action | Input |
-| --- | --- | --- |
-| **Title** | Start playing | `Enter` / `Space` or click **Jugar ahora** |
-| **Play** | Move | `W A S D` or Arrow keys |
-| **Play** | Sprint | `Shift` |
-| **Play** | Jump / Double Jump | `Space` |
-| **Play** | Orbit Camera / Zoom | Drag mouse (or `Q` / `E`) · Scroll wheel |
-| **Play** | Pause | `Esc` |
-| **Editor** | Place / Paint / Erase | Left-click (Right-click quick erase) |
-| **Editor** | Pan / Elevate Camera | `W A S D` + `Q` / `E` + Orbit drag |
-| **Editor** | Rotate Block 90° | `R` |
-| **Editor** | Undo / Redo | `Ctrl+Z` / `Ctrl+Y` (or `Ctrl+Shift+Z`) |
-| **Avatar** | Rotate Character 360° | Drag horizontally on canvas |
+| Mode | Action | Desktop | Mobile / Tablet |
+| --- | --- | --- | --- |
+| **Title** | Start playing | `Enter` / `Space` or **Jugar ahora** | Tap **Jugar ahora** |
+| **Play** | Move | `W A S D` or Arrow keys | Left virtual joystick |
+| **Play** | Sprint | `Shift` | **Correr** toggle button |
+| **Play** | Jump / Double Jump | `Space` | **Saltar** button |
+| **Play** | Orbit Camera / Zoom | Drag mouse (`Q`/`E`) · Scroll wheel | Drag screen · Pinch or `−`/`+` zoom |
+| **Play** | Pause | `Esc` | Pause button |
+| **Editor** | Place / Paint / Erase | Left-click (Right-click erase) | Tap block or ground |
+| **Editor** | Camera Orbit / Pan / Elevate | `W A S D` + `Q`/`E` + Orbit drag | 1-finger orbit · 2-finger pan/zoom · Right elevation buttons |
+| **Editor** | Rotate Block 90° | `R` | Angle button in dock |
+| **Editor** | Undo / Redo | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo toolbar buttons |
+| **Avatar** | Rotate Character 360° | Drag horizontally on canvas | Drag horizontally on canvas |
 
 ## Tech Stack
 

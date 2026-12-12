@@ -19,11 +19,14 @@ import {
   saveCustomWorlds,
 } from './game/worlds';
 import { soundEngine } from './game/audio';
+import { detectTouchCapable } from './hooks/usePWA';
 import { TitleScreen } from './components/TitleScreen';
 import { PlayHud } from './components/PlayHud';
 import { WorldEditorDock } from './components/WorldEditorDock';
 import { AvatarStudioDock } from './components/AvatarStudioDock';
 import { GameModals } from './components/GameModals';
+import { TouchEditorControls, TouchPlayControls } from './components/TouchControls';
+import { OfflineIndicator } from './components/PWAControls';
 
 const INITIAL_HUD: HudSnapshot = {
   coinsCollected: 0,
@@ -68,6 +71,11 @@ export default function App() {
   const [canRedo, setCanRedo] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
+  // Mobile & Tablet touch controls state (auto-enabled on touch devices, manually toggleable anytime)
+  const [touchControlsEnabled, setTouchControlsEnabled] = useState<boolean>(() => detectTouchCapable());
+  const [touchSprintActive, setTouchSprintActive] = useState(false);
+  const userToggledTouchRef = useRef(false);
+
   const [editorState, setEditorState] = useState<EditorState>({
     tool: 'place',
     blockType: 'stud',
@@ -82,6 +90,17 @@ export default function App() {
 
   const modeRef = useRef(mode);
   modeRef.current = mode;
+
+  // Automatically enable touch controls on first touch pointer event for hybrid tablets
+  useEffect(() => {
+    const onFirstTouch = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && !userToggledTouchRef.current) {
+        setTouchControlsEnabled(true);
+      }
+    };
+    window.addEventListener('pointerdown', onFirstTouch, { passive: true });
+    return () => window.removeEventListener('pointerdown', onFirstTouch);
+  }, []);
 
   // Mount Three.js engine once in isolated canvas container
   useEffect(() => {
@@ -140,6 +159,7 @@ export default function App() {
     soundEngine.unlock();
     soundEngine.playUiPop();
     setPlayOverlay('none');
+    setTouchSprintActive(false);
     setMode(nextMode);
     engineRef.current?.setMode(nextMode);
   }, []);
@@ -182,7 +202,6 @@ export default function App() {
       let nextCustom: WorldData[];
 
       if (activeWorldData.isBuiltIn) {
-        // Save a copy of built-in world as user's own custom world
         savedWorld = {
           ...activeWorldData,
           id: `custom_${Date.now().toString(36)}`,
@@ -262,9 +281,35 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleTouchControls = useCallback(() => {
+    userToggledTouchRef.current = true;
+    setTouchControlsEnabled((prev) => {
+      const next = !prev;
+      if (!next) {
+        setTouchSprintActive(false);
+        engineRef.current?.setVirtualMove(0, 0);
+        engineRef.current?.setVirtualSprint(false);
+        engineRef.current?.setVirtualEditorPan(0, 0, 0);
+      }
+      return next;
+    });
+    soundEngine.playUiPop();
+  }, []);
+
+  const handleToggleTouchSprint = useCallback(() => {
+    setTouchSprintActive((prev) => {
+      const next = !prev;
+      engineRef.current?.setVirtualSprint(next);
+      return next;
+    });
+    soundEngine.playUiPop();
+  }, []);
+
   const handleResetRun = useCallback(() => {
     soundEngine.playUiPop();
     setPlayOverlay('none');
+    setTouchSprintActive(false);
+    engineRef.current?.setVirtualSprint(false);
     engineRef.current?.setPaused(false);
     engineRef.current?.resetRun();
   }, []);
@@ -282,7 +327,10 @@ export default function App() {
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#0f172a]">
       {/* Isolated WebGL Canvas Container (never re-rendered by HUD updates) */}
-      <div ref={canvasMountRef} className="absolute inset-0 w-full h-full" />
+      <div ref={canvasMountRef} className="absolute inset-0 w-full h-full touch-none" />
+
+      {/* Offline Connectivity Indicator */}
+      <OfflineIndicator />
 
       {/* Title Screen */}
       {mode === 'title' && (
@@ -290,6 +338,7 @@ export default function App() {
           worlds={allWorlds}
           selectedWorldId={selectedWorldId}
           avatarName={avatar.name}
+          isTouchMode={touchControlsEnabled}
           onSelectWorld={handleSelectWorld}
           onStartPlay={() => switchMode('play')}
           onOpenEditor={() => switchMode('editor')}
@@ -298,41 +347,63 @@ export default function App() {
         />
       )}
 
-      {/* Play Mode HUD */}
+      {/* Play Mode HUD + Mobile/Tablet Virtual Controls */}
       {mode === 'play' && (
-        <PlayHud
-          worldName={activeWorldData.name}
-          hud={hud}
-          muted={muted}
-          onToggleMute={handleToggleMute}
-          onResetRun={handleResetRun}
-          onOpenEditor={() => switchMode('editor')}
-          onOpenAvatar={() => switchMode('avatar')}
-          onPause={handlePause}
-        />
+        <>
+          <PlayHud
+            worldName={activeWorldData.name}
+            hud={hud}
+            muted={muted}
+            touchControlsEnabled={touchControlsEnabled}
+            onToggleTouchControls={handleToggleTouchControls}
+            onToggleMute={handleToggleMute}
+            onResetRun={handleResetRun}
+            onOpenEditor={() => switchMode('editor')}
+            onOpenAvatar={() => switchMode('avatar')}
+            onPause={handlePause}
+          />
+          {touchControlsEnabled && playOverlay === 'none' && (
+            <TouchPlayControls
+              onMove={(x, z) => engineRef.current?.setVirtualMove(x, z)}
+              onJump={() => engineRef.current?.triggerVirtualJump()}
+              sprintActive={touchSprintActive}
+              onToggleSprint={handleToggleTouchSprint}
+              onZoom={(delta) => engineRef.current?.zoomCamera(delta)}
+            />
+          )}
+        </>
       )}
 
-      {/* World Editor Studio Dock */}
+      {/* World Editor Studio Dock + Touch Camera Elevation Controls */}
       {mode === 'editor' && (
-        <WorldEditorDock
-          world={activeWorldData}
-          worlds={allWorlds}
-          editorState={editorState}
-          canUndo={canUndo}
-          canRedo={canRedo}
-          blockCount={hud.blockCount}
-          saveFeedback={saveFeedback}
-          onEditorChange={handleEditorChange}
-          onUndo={() => engineRef.current?.undo()}
-          onRedo={() => engineRef.current?.redo()}
-          onPlayTest={() => switchMode('play')}
-          onSaveWorld={handleSaveWorld}
-          onSelectWorld={handleSelectWorld}
-          onCreateBlankWorld={handleCreateBlankWorld}
-          onDeleteWorld={handleDeleteWorld}
-          onChangeSky={handleChangeSky}
-          onGoTitle={() => switchMode('title')}
-        />
+        <>
+          <WorldEditorDock
+            world={activeWorldData}
+            worlds={allWorlds}
+            editorState={editorState}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            blockCount={hud.blockCount}
+            saveFeedback={saveFeedback}
+            isTouchMode={touchControlsEnabled}
+            onEditorChange={handleEditorChange}
+            onUndo={() => engineRef.current?.undo()}
+            onRedo={() => engineRef.current?.redo()}
+            onPlayTest={() => switchMode('play')}
+            onSaveWorld={handleSaveWorld}
+            onSelectWorld={handleSelectWorld}
+            onCreateBlankWorld={handleCreateBlankWorld}
+            onDeleteWorld={handleDeleteWorld}
+            onChangeSky={handleChangeSky}
+            onGoTitle={() => switchMode('title')}
+          />
+          {touchControlsEnabled && (
+            <TouchEditorControls
+              onPan={(x, z, y) => engineRef.current?.setVirtualEditorPan(x, z, y)}
+              onRecenter={() => engineRef.current?.recenterEditorCamera()}
+            />
+          )}
+        </>
       )}
 
       {/* Avatar Customization Studio Dock */}
@@ -350,7 +421,9 @@ export default function App() {
         <GameModals
           overlay={playOverlay}
           worldName={activeWorldData.name}
+          muted={muted}
           victoryStats={victoryStats}
+          onToggleMute={handleToggleMute}
           onResume={handleResume}
           onRestart={handleResetRun}
           onOpenEditor={() => switchMode('editor')}

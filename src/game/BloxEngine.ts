@@ -178,11 +178,22 @@ export class BloxEngine {
 
   // Input state
   private heldKeys = new Set<string>();
+  private activeCanvasPointers = new Map<number, { x: number; y: number }>();
+  private activeDragPointerId: number | null = null;
   private isDraggingPointer = false;
   private pointerDownPos = new THREE.Vector2();
   private lastPointerPos = new THREE.Vector2();
   private pointerDragDistance = 0;
   private pointerButton = 0;
+  private lastPinchDist = 0;
+
+  // Virtual touch controls state (mobile & tablet)
+  private virtualMoveX = 0;
+  private virtualMoveZ = 0;
+  private virtualSprint = false;
+  private virtualEditorPanX = 0;
+  private virtualEditorPanZ = 0;
+  private virtualEditorPanY = 0;
 
   // Editor state
   private editorState: EditorState = {
@@ -248,6 +259,7 @@ export class BloxEngine {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
 
     // Scene & Studio Environment Map
     this.scene = new THREE.Scene();
@@ -596,7 +608,16 @@ export class BloxEngine {
     this.mode = newMode;
     this.paused = false;
     this.heldKeys.clear();
+    this.activeCanvasPointers.clear();
+    this.activeDragPointerId = null;
     this.isDraggingPointer = false;
+    this.lastPinchDist = 0;
+    this.virtualMoveX = 0;
+    this.virtualMoveZ = 0;
+    this.virtualSprint = false;
+    this.virtualEditorPanX = 0;
+    this.virtualEditorPanZ = 0;
+    this.virtualEditorPanY = 0;
 
     const isEditor = newMode === 'editor';
     const isAvatar = newMode === 'avatar';
@@ -639,7 +660,51 @@ export class BloxEngine {
 
   public setPaused(p: boolean) {
     this.paused = p;
-    if (p) this.heldKeys.clear();
+    if (p) {
+      this.heldKeys.clear();
+      this.virtualMoveX = 0;
+      this.virtualMoveZ = 0;
+      this.virtualEditorPanX = 0;
+      this.virtualEditorPanZ = 0;
+      this.virtualEditorPanY = 0;
+    }
+  }
+
+  public setVirtualMove(x: number, z: number) {
+    this.virtualMoveX = THREE.MathUtils.clamp(x, -1, 1);
+    this.virtualMoveZ = THREE.MathUtils.clamp(z, -1, 1);
+  }
+
+  public setVirtualSprint(active: boolean) {
+    this.virtualSprint = active;
+  }
+
+  public triggerVirtualJump() {
+    soundEngine.unlock();
+    if (this.mode === 'play' && !this.paused) {
+      this.jumpBufferTimer = 0.14;
+    }
+  }
+
+  public zoomCamera(delta: number) {
+    if (this.mode === 'play' && !this.paused) {
+      this.camDist = THREE.MathUtils.clamp(this.camDist + delta, 5.5, 22);
+    }
+  }
+
+  public setVirtualEditorPan(x: number, z: number, y: number) {
+    this.virtualEditorPanX = THREE.MathUtils.clamp(x, -1, 1);
+    this.virtualEditorPanZ = THREE.MathUtils.clamp(z, -1, 1);
+    this.virtualEditorPanY = THREE.MathUtils.clamp(y, -1, 1);
+  }
+
+  public recenterEditorCamera() {
+    if (this.mode !== 'editor') return;
+    this.findSpawnPoint();
+    this.orbitControls.target.set(this.spawnPos.x, Math.max(1, this.spawnPos.y + 1), this.spawnPos.z - 6);
+    this.camera.position.set(this.spawnPos.x + 14, this.spawnPos.y + 14, this.spawnPos.z + 12);
+    this.orbitControls.update();
+    soundEngine.playUiPop();
   }
 
   public setEditorState(next: Partial<EditorState>) {
@@ -884,35 +949,70 @@ export class BloxEngine {
 
   private onWindowBlur = () => {
     this.heldKeys.clear();
+    this.activeCanvasPointers.clear();
+    this.activeDragPointerId = null;
     this.isDraggingPointer = false;
+    this.lastPinchDist = 0;
+    this.virtualMoveX = 0;
+    this.virtualMoveZ = 0;
+    this.virtualEditorPanX = 0;
+    this.virtualEditorPanZ = 0;
+    this.virtualEditorPanY = 0;
   };
 
   private onPointerDown = (e: PointerEvent) => {
     soundEngine.unlock();
-    this.isDraggingPointer = true;
-    this.pointerButton = e.button;
-    this.pointerDownPos.set(e.clientX, e.clientY);
-    this.lastPointerPos.set(e.clientX, e.clientY);
-    this.pointerDragDistance = 0;
+    this.activeCanvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (this.activeCanvasPointers.size === 1) {
+      this.activeDragPointerId = e.pointerId;
+      this.isDraggingPointer = true;
+      this.pointerButton = e.button;
+      this.pointerDownPos.set(e.clientX, e.clientY);
+      this.lastPointerPos.set(e.clientX, e.clientY);
+      this.pointerDragDistance = 0;
+      this.lastPinchDist = 0;
+    } else if (this.activeCanvasPointers.size === 2) {
+      // Cancel single-tap editor click when starting a 2-finger pinch/pan gesture
+      this.pointerDragDistance = 999;
+      const pts = Array.from(this.activeCanvasPointers.values());
+      this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
   };
 
   private onPointerMove = (e: PointerEvent) => {
-    const dx = e.clientX - this.lastPointerPos.x;
-    const dy = e.clientY - this.lastPointerPos.y;
-    this.lastPointerPos.set(e.clientX, e.clientY);
+    if (this.activeCanvasPointers.has(e.pointerId)) {
+      this.activeCanvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
 
-    if (this.isDraggingPointer) {
+    // Two-finger pinch-to-zoom in Play mode
+    if (this.mode === 'play' && !this.paused && this.activeCanvasPointers.size === 2) {
+      const pts = Array.from(this.activeCanvasPointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (this.lastPinchDist > 0) {
+        const delta = this.lastPinchDist - dist;
+        this.camDist = THREE.MathUtils.clamp(this.camDist + delta * 0.04, 5.5, 22);
+      }
+      this.lastPinchDist = dist;
+      return;
+    }
+
+    if (this.isDraggingPointer && e.pointerId === this.activeDragPointerId) {
+      const dx = e.clientX - this.lastPointerPos.x;
+      const dy = e.clientY - this.lastPointerPos.y;
+      this.lastPointerPos.set(e.clientX, e.clientY);
       this.pointerDragDistance += Math.hypot(dx, dy);
 
       if (this.mode === 'play' && !this.paused) {
-        this.camYaw -= dx * 0.0065;
-        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0055, 0.08, 1.28);
+        const sensitivity = e.pointerType === 'touch' ? 0.008 : 0.0065;
+        this.camYaw -= dx * sensitivity;
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * (sensitivity * 0.85), 0.08, 1.28);
       } else if (this.mode === 'avatar') {
         this.avatarPreviewYaw += dx * 0.011;
       }
     }
 
-    if (this.mode === 'editor') {
+    if (this.mode === 'editor' && e.pointerType !== 'touch') {
       const rect = this.renderer.domElement.getBoundingClientRect();
       this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -926,15 +1026,24 @@ export class BloxEngine {
   };
 
   private onPointerUp = (e: PointerEvent) => {
-    const wasClick = this.isDraggingPointer && this.pointerDragDistance < 7;
+    this.activeCanvasPointers.delete(e.pointerId);
+    if (this.activeCanvasPointers.size < 2) {
+      this.lastPinchDist = 0;
+    }
+
+    if (e.pointerId !== this.activeDragPointerId) return;
+
+    const tapThreshold = e.pointerType === 'touch' ? 14 : 7;
+    const wasClick = this.isDraggingPointer && this.pointerDragDistance < tapThreshold;
     this.isDraggingPointer = false;
+    this.activeDragPointerId = null;
 
     if (this.mode === 'editor' && wasClick) {
       const rect = this.renderer.domElement.getBoundingClientRect();
       this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       this.updateEditorGhost();
-      this.handleEditorClick(this.pointerButton);
+      this.handleEditorClick(e.pointerType === 'touch' ? 0 : this.pointerButton);
     }
   };
 
@@ -957,6 +1066,7 @@ export class BloxEngine {
     dom.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
     dom.addEventListener('wheel', this.onWheel, { passive: true });
     dom.addEventListener('contextmenu', this.onContextMenu);
   }
@@ -970,6 +1080,7 @@ export class BloxEngine {
     dom.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
     dom.removeEventListener('wheel', this.onWheel);
     dom.removeEventListener('contextmenu', this.onContextMenu);
   }
@@ -1216,16 +1327,17 @@ export class BloxEngine {
     if (this.heldKeys.has('KeyQ')) this.camYaw += dt * 2.1;
     if (this.heldKeys.has('KeyE')) this.camYaw -= dt * 2.1;
 
-    // Movement input relative to camera yaw
-    let inputX = 0;
-    let inputZ = 0;
+    // Movement input relative to camera yaw (keyboard + analog virtual joystick)
+    let inputX = this.virtualMoveX;
+    let inputZ = this.virtualMoveZ;
     if (this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp')) inputZ -= 1;
     if (this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown')) inputZ += 1;
     if (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft')) inputX -= 1;
     if (this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight')) inputX += 1;
 
-    const hasInput = inputX !== 0 || inputZ !== 0;
-    const isSprinting = this.heldKeys.has('ShiftLeft') || this.heldKeys.has('ShiftRight');
+    const rawMag = Math.hypot(inputX, inputZ);
+    const hasInput = rawMag > 0.08;
+    const isSprinting = this.heldKeys.has('ShiftLeft') || this.heldKeys.has('ShiftRight') || this.virtualSprint;
 
     if (this.boostTimer > 0) this.boostTimer = Math.max(0, this.boostTimer - dt);
 
@@ -1233,9 +1345,9 @@ export class BloxEngine {
     const maxSpeed = this.boostTimer > 0 ? 17.5 : baseSpeed;
 
     if (hasInput) {
-      const len = Math.hypot(inputX, inputZ);
-      inputX /= len;
-      inputZ /= len;
+      const clampedMag = Math.min(1, rawMag);
+      inputX = (inputX / rawMag) * clampedMag;
+      inputZ = (inputZ / rawMag) * clampedMag;
 
       // Rotate input by camYaw
       const cos = Math.cos(this.camYaw);
@@ -1608,6 +1720,11 @@ export class BloxEngine {
       if (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft')) _v3.addScaledVector(_v2, -panSpeed);
       if (this.heldKeys.has('KeyE')) _v3.y += panSpeed * 0.7;
       if (this.heldKeys.has('KeyQ')) _v3.y -= panSpeed * 0.7;
+
+      // Touch editor camera pan & elevation
+      if (this.virtualEditorPanZ !== 0) _v3.addScaledVector(_v1, -this.virtualEditorPanZ * panSpeed);
+      if (this.virtualEditorPanX !== 0) _v3.addScaledVector(_v2, this.virtualEditorPanX * panSpeed);
+      if (this.virtualEditorPanY !== 0) _v3.y += this.virtualEditorPanY * panSpeed * 0.7;
 
       if (_v3.lengthSq() > 0) {
         this.camera.position.add(_v3);

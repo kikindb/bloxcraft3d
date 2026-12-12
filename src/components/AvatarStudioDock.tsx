@@ -101,7 +101,7 @@ export const AvatarStudioDock: React.FC<AvatarStudioDockProps> = ({
   const activeSwatches = colorTarget === 'skinColor' ? SKIN_COLORS : BRICK_PALETTE.map((c) => c.hex);
 
   return (
-    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-4">
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-area-hud">
       {/* Top Minimal Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="pointer-events-auto flex items-center gap-2.5 bg-[#0f172a]/92 border border-white/15 rounded-xl px-3.5 py-2 shadow-lg">

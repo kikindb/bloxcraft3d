@@ -36,6 +36,7 @@ interface WorldEditorDockProps {
   canRedo: boolean;
   blockCount: number;
   saveFeedback: string | null;
+  isTouchMode: boolean;
   onEditorChange: (patch: Partial<EditorState>) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -56,6 +57,7 @@ export const WorldEditorDock: React.FC<WorldEditorDockProps> = ({
   canRedo,
   blockCount,
   saveFeedback,
+  isTouchMode,
   onEditorChange,
   onUndo,
   onRedo,
@@ -89,7 +91,7 @@ export const WorldEditorDock: React.FC<WorldEditorDockProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-4">
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-area-hud">
       {/* Top Minimal Studio Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         {/* Top-Left: World Name + Sky + Undo/Redo */}
@@ -366,7 +368,9 @@ export const WorldEditorDock: React.FC<WorldEditorDockProps> = ({
                   </div>
 
                   <div className="text-[11px] text-slate-400">
-                    Click Izq: Aplicar · Click Der: Borrar · WASD/QE Mover Cámara · R Rotar
+                    {isTouchMode
+                      ? 'Toca: Aplicar · 1 Dedo: Girar · 2 Dedos: Zoom y Mover · Botones derecha: Subir/Bajar'
+                      : 'Click Izq: Aplicar · Click Der: Borrar · WASD/QE Mover Cámara · R Rotar'}
                   </div>
                 </div>
               </div>
